@@ -279,6 +279,7 @@
         }
 
         .back-to-menu-btn, .random-btn {
+            position: relative;
             background: var(--paper-bg);
             border: 1px solid var(--accent-color);
             color: var(--accent-color);
@@ -304,6 +305,22 @@
             background: var(--accent-color);
             color: white;
             box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        /* Значок "1" для режима рандома без повторений (как повтор 1 трека) */
+        .random-badge {
+            display: none;
+            position: absolute;
+            top: 2px;
+            right: 4px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            line-height: 1;
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        .random-btn.no-repeat .random-badge {
+            display: block;
         }
 
         .center-action-area {
@@ -403,7 +420,7 @@
         <div class="bottom-controls-row">
             <div class="left-controls-container">
                 <button class="back-to-menu-btn" onclick="showMenu()" title="В меню">&lt;</button>
-                <button class="random-btn" id="randomBtn" onclick="toggleRandom()" title="Случайный порядок в текущей группе">
+                <button class="random-btn" id="randomBtn" onclick="toggleRandom()" title="Режим: по порядку">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="16 3 21 3 21 8"></polyline>
                         <line x1="4" y1="20" x2="21" y2="3"></line>
@@ -411,6 +428,7 @@
                         <line x1="15" y1="15" x2="21" y2="21"></line>
                         <line x1="4" y1="4" x2="9" y2="9"></line>
                     </svg>
+                    <span class="random-badge">1</span>
                 </button>
             </div>
             
@@ -537,7 +555,10 @@
         let currentIndex = 0;
         let currentStep = 0; 
         let isAnimating = false;
-        let isRandom = false;
+        
+        // 0 - без рандома, 1 - с рандомом, 2 - рандом без повторений
+        let randomMode = 0; 
+        let seenIndices = new Set();
 
         const menuScreen = document.getElementById('menuScreen');
         const cardScreen = document.getElementById('cardScreen');
@@ -610,11 +631,30 @@
         }
 
         function toggleRandom() {
-            isRandom = !isRandom;
-            randomBtn.classList.toggle('active', isRandom);
+            randomMode = (randomMode + 1) % 3;
+            updateRandomBtnUI();
+
+            if (randomMode === 2) {
+                seenIndices.clear();
+                seenIndices.add(currentIndex);
+            }
+        }
+
+        function updateRandomBtnUI() {
+            randomBtn.classList.remove('active', 'no-repeat');
+            if (randomMode === 0) {
+                randomBtn.title = "Режим: по порядку";
+            } else if (randomMode === 1) {
+                randomBtn.classList.add('active');
+                randomBtn.title = "Режим: рандом";
+            } else if (randomMode === 2) {
+                randomBtn.classList.add('active', 'no-repeat');
+                randomBtn.title = "Режим: рандом без повторений";
+            }
         }
 
         function startQuiz(index) {
+            seenIndices.clear();
             menuScreen.classList.remove('active');
             searchWrapper.style.display = 'none';
             cardScreen.classList.add('active');
@@ -622,6 +662,7 @@
         }
 
         function showMenu() {
+            seenIndices.clear();
             cardScreen.classList.remove('active');
             searchWrapper.style.display = 'block';
             menuScreen.classList.add('active');
@@ -631,6 +672,7 @@
 
         function loadVerb(index) {
             currentIndex = index;
+            seenIndices.add(currentIndex);
             const v = verbs[currentIndex];
             
             f1.innerText = v.v1;
@@ -669,25 +711,46 @@
         }
 
         function getNextVerbIndex(direction) {
-            if (isRandom) {
-                const isGroup1 = currentIndex < leaveIndex;
-                const min = isGroup1 ? 0 : leaveIndex;
-                const max = isGroup1 ? leaveIndex - 1 : verbs.length - 1;
+            const isGroup1 = currentIndex < leaveIndex;
+            const min = isGroup1 ? 0 : leaveIndex;
+            const max = isGroup1 ? leaveIndex - 1 : verbs.length - 1;
 
+            if (randomMode === 1) {
                 if (max <= min) return min;
-
                 let randIndex;
                 do {
                     randIndex = Math.floor(Math.random() * (max - min + 1)) + min;
                 } while (randIndex === currentIndex);
-
                 return randIndex;
-            } else {
-                let newIndex = currentIndex + direction;
-                if (newIndex >= verbs.length) newIndex = 0;
-                if (newIndex < 0) newIndex = verbs.length - 1;
-                return newIndex;
+            } 
+            
+            if (randomMode === 2) {
+                let available = [];
+                for (let i = min; i <= max; i++) {
+                    if (!seenIndices.has(i)) {
+                        available.push(i);
+                    }
+                }
+
+                // Если все слова в группе уже прошли, начинаем новый круг (не повторяя только текущее слово)
+                if (available.length === 0) {
+                    seenIndices.clear();
+                    seenIndices.add(currentIndex);
+                    for (let i = min; i <= max; i++) {
+                        if (i !== currentIndex) available.push(i);
+                    }
+                }
+
+                if (available.length === 0) return currentIndex;
+                const randomPick = Math.floor(Math.random() * available.length);
+                return available[randomPick];
             }
+
+            // Обычный режим по порядку (randomMode === 0)
+            let newIndex = currentIndex + direction;
+            if (newIndex >= verbs.length) newIndex = 0;
+            if (newIndex < 0) newIndex = verbs.length - 1;
+            return newIndex;
         }
 
         function triggerNavigate(direction) {
